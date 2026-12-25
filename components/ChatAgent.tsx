@@ -391,13 +391,13 @@ export default function ChatAgent({ locale }: { locale: Locale }) {
           letterSpacing: "0.18em",
           textTransform: "uppercase",
           fontWeight: 600,
-          display: "grid",
           placeItems: "center",
           boxShadow: "0 14px 46px rgba(0,0,0,0.55)",
           transition: "transform 0.35s var(--ease), box-shadow 0.35s var(--ease)",
           WebkitTapHighlightColor: "transparent",
           opacity: 1,
           animation: open ? "none" : "chatPulse 2.5s infinite",
+          display: isMobile ? "none" : "grid",
         }}
       >
         <span style={{ fontSize: 20, lineHeight: 1 }}>💬</span>

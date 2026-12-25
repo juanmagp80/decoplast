@@ -16,8 +16,8 @@ const mono = JetBrains_Mono({
 
 const baseUrl = "https://decoplast.es";
 const brandName = "Decoplast";
-const phone = "+34 600 000 000";
-const phoneRaw = "34600000000";
+const phone = "+34 611431011";
+const phoneRaw = "34611431011";
 const email = "hola@decoplast.es";
 const addressLocality = "Málaga";
 const addressRegion = "Andalucía";

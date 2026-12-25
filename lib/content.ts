@@ -39,8 +39,8 @@ export interface Service {
 
 export const brand = {
   name: "Decoplast",
-  phone: "+34 600 000 000",
-  phoneRaw: "34600000000",
+  phone: "+34 611431011",
+  phoneRaw: "34611431011",
   email: "hola@decoplast.es",
   city: "Málaga",
   zone: bi("Málaga, Costa del Sol y provincia", "Málaga, Costa del Sol and province"),
