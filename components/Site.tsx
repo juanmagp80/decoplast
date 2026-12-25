@@ -22,6 +22,7 @@ import FAQ from "./FAQ";
 import Contact from "./Contact";
 import Footer from "./Footer";
 import MobileBar from "./MobileBar";
+import ChatAgent from "./ChatAgent";
 
 export default function Site({ locale }: { locale: Locale }) {
   useEffect(() => {
@@ -87,6 +88,7 @@ export default function Site({ locale }: { locale: Locale }) {
         </main>
         <Footer locale={locale} />
         <MobileBar locale={locale} />
+        <ChatAgent locale={locale} />
       </div>
     </SiteContentProvider>
   );

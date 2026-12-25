@@ -1,0 +1,776 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ui, brand, type Locale } from "@/lib/content";
+import { waLink } from "@/lib/links";
+
+type Message = { id: number; role: "bot" | "user"; text: string };
+type Step = "idle" | "space" | "need" | "m2" | "done";
+
+const spacesEs = [
+  "Vivienda / piso",
+  "Oficina o local",
+  "Nave o industrial",
+  "Obra nueva",
+];
+const spacesEn = [
+  "Home / apartment",
+  "Office or retail",
+  "Warehouse or industrial",
+  "New build",
+];
+
+const needsEs = [
+  "Ruido / vecinos",
+  "Frío o calor",
+  "Humedad",
+  "Distribución / tabiques",
+  "Techo técnico",
+  "Enlucido / acabado",
+];
+const needsEn = [
+  "Noise / neighbours",
+  "Cold or heat",
+  "Damp",
+  "Layout / partitions",
+  "Technical ceiling",
+  "Plastering / finish",
+];
+
+const prices: Record<string, [number, number]> = {
+  ruido: [45, 85],
+  termico: [28, 42],
+  humedad: [30, 50],
+  distribucion: [25, 35],
+  techo: [28, 38],
+  acabado: [12, 22],
+};
+
+const randomPick = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
+
+const greetingsEs = [
+  "Hola. Soy el asistente de Decoplast. ¿En qué te puedo ayudar hoy?",
+  "Buenas. Aquí tienes a Decoplast. Pregúntame lo que necesites de tu obra.",
+  "Hola. ¿Hablamos de pladur? Pregúntame precios, zonas o plazos.",
+];
+const greetingsEn = [
+  "Hi. I'm Decoplast's assistant. How can I help you today?",
+  "Hello. This is Decoplast. Ask me about your project.",
+  "Hi. Let's talk drywall. Ask about prices, coverage or lead times.",
+];
+
+const notUnderstoodEs = [
+  "No estoy seguro de haber entendido. ¿Me lo puedes decir de otra forma?",
+  "Disculpa, no te seguí. Pregúntame por precios, zonas, plazos o presupuesto.",
+  "No capté bien eso. Intenta con 'precio', 'zona', 'plazo' o 'presupuesto'.",
+];
+const notUnderstoodEn = [
+  "I'm not sure I understood. Could you say it another way?",
+  "Sorry, I didn't follow. Ask about prices, coverage, lead times or budget.",
+  "I didn't catch that. Try 'price', 'area', 'deadline' or 'budget'.",
+];
+
+const cleanMarkdown = (text: string): string => {
+  return text
+    .replace(/\*\*\*(.*?)\*\*\*/g, "$1")
+    .replace(/\*\*(.*?)\*\*/g, "$1")
+    .replace(/\*(.*?)\*/g, "$1")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/^[-*+]\s+/gm, "")
+    .replace(/^\d+\.\s+/gm, "")
+    .replace(/__/g, "")
+    .replace(/`/g, "");
+};
+
+const botAvatarSvg = `
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40" fill="none">
+  <defs>
+    <animate id="blinkBot" attributeName="opacity" values="1;1;0.1;1;1" dur="4s" repeatCount="indefinite" begin="0s" />
+  </defs>
+  <!-- Cuerpo / casco -->
+  <rect x="10" y="26" width="20" height="12" rx="4" fill="#1a1a1a" stroke="#2a2a2a" stroke-width="1"/>
+  <!-- Casco de obra -->
+  <path d="M8 22 Q20 14 32 22 L32 26 H8 Z" fill="#f59e0b" stroke="#d97706" stroke-width="1.5"/>
+  <!-- Cara -->
+  <circle cx="20" cy="20" r="6" fill="#e7e5e4" stroke="#2a2a2a" stroke-width="1"/>
+  <!-- Ojos (parpadean con animate) -->
+  <circle cx="17" cy="19" r="1.5" fill="#2a2a2a" opacity="1">
+    <animate attributeName="opacity" values="1;1;0.1;1;1" dur="4s" repeatCount="indefinite" />
+  </circle>
+  <circle cx="23" cy="19" r="1.5" fill="#2a2a2a" opacity="1">
+    <animate attributeName="opacity" values="1;1;0.1;1;1" dur="4s" repeatCount="indefinite" begin="0.2s" />
+  </circle>
+  <!-- Boca -->
+  <path d="M18 22 Q20 23 22 22" stroke="#2a2a2a" stroke-width="1.5" fill="none" stroke-linecap="round"/>
+  <!-- Antena/comunicador -->
+  <rect x="19.5" y="16" width="1" height="4" fill="#2a2a2a"/>
+  <circle cx="20" cy="15" r="1.5" fill="#f59e0b"/>
+</svg>
+`;
+
+const userAvatarSvg = `
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40" fill="none">
+  <!-- Cuerpo -->
+  <rect x="12" y="26" width="16" height="12" rx="4" fill="#2a2a2a" stroke="#1a1a1a" stroke-width="1"/>
+  <!-- Cara -->
+  <circle cx="20" cy="20" r="6" fill="#e7e5e4" stroke="#1a1a1a" stroke-width="1"/>
+  <!-- Cabello -->
+  <path d="M14 14 Q20 10 26 14 L26 20 H14 Z" fill="#8c8c8c" opacity="0.6"/>
+  <!-- Ojos -->
+  <circle cx="17" cy="19" r="1.2" fill="#2a2a2a"/>
+  <circle cx="23" cy="19" r="1.2" fill="#2a2a2a"/>
+  <!-- Boca -->
+  <path d="M18 22 Q20 23 22 22" stroke="#2a2a2a" stroke-width="1.5" fill="none" stroke-linecap="round"/>
+</svg>
+`;
+
+export default function ChatAgent({ locale }: { locale: Locale }) {
+  const t = ui[locale];
+  const isEs = locale === "es";
+  const [open, setOpen] = useState(false);
+  const [step, setStep] = useState<Step>("idle");
+  const [m2, setM2] = useState(40);
+  const [selSpace, setSelSpace] = useState<string | null>(null);
+  const [selNeed, setSelNeed] = useState<string | null>(null);
+  const [userName, setUserName] = useState<string | null>(null);
+  const [input, setInput] = useState("");
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [waMsg, setWaMsg] = useState<string | null>(null);
+  const [aiReady, setAiReady] = useState<boolean | null>(null);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const msgsEnd = useRef<HTMLDivElement>(null);
+  const msgsContainer = useRef<HTMLDivElement>(null);
+
+  const scrollToBottom = useCallback(() => {
+    const container = msgsContainer.current;
+    if (container) {
+      container.scrollTop = container.scrollHeight;
+    }
+  }, []);
+
+  const addBot = useCallback((text: string) => {
+    const id = Date.now() + Math.random();
+    setMessages((prev) => [...prev, { id, role: "bot", text }]);
+  }, []);
+
+  const addUser = useCallback((text: string) => {
+    const id = Date.now() + Math.random();
+    setMessages((prev) => [...prev, { id, role: "user", text }]);
+    setInput("");
+  }, []);
+
+  useEffect(() => {
+    scrollToBottom();
+  }, [messages, open, scrollToBottom]);
+
+  useEffect(() => {
+    if (messages.length === 0) {
+      addBot(randomPick(isEs ? greetingsEs : greetingsEn));
+    }
+    // Verificar si la IA está disponible (no bloquear si falla)
+    fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messages: [{ role: "user", content: "ping" }],
+        locale,
+      }),
+    })
+      .then((r) => {
+        if (r.ok) setAiReady(true);
+        else if (r.status === 503) setAiReady(false);
+        // Otros errores: dejar como null (no mostrar banner de error)
+      })
+      .catch(() => {
+        // Error de red o timeout: no marcar como no disponible, seguir funcionando con flujo local
+      });
+  }, [addBot, isEs, locale, messages.length]);
+
+  const onSend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = input.trim();
+    if (!text) return;
+    addUser(text);
+
+    if (step !== "idle") {
+      handleFlow(text);
+      return;
+    }
+
+    const name = extractName(text);
+    if (name && !userName) {
+      setUserName(name);
+      const pre = isEs ? `${userName}, ` : `Hi ${userName}, `;
+      addBot(
+        isEs
+          ? `${pre}Pregúntame por precios, zonas, plazos o pídenos presupuesto.`
+          : `${pre}Ask about prices, coverage, lead times or request a budget.}`
+      );
+      return;
+    }
+
+    setIsSpeaking(true);
+    await callAI(text);
+    setIsSpeaking(false);
+  };
+
+  const handleQuick = (text: string) => {
+    addUser(text);
+    handleFlow(text);
+  };
+
+  const extractName = (text: string): string | null => {
+    const m = text.match(
+      /(?:me llamo|soy|llamese|llamo|name is|i am|i'm)\s+([a-záéíóúñA-ZÁÉÍÓÚÑ ]{2,30})/i
+    );
+    return m ? m[1].trim() : null;
+  };
+
+  const handleFlow = (text: string) => {
+    const lower = text.toLowerCase();
+
+    if (step === "space") {
+      const list = isEs ? spacesEs : spacesEn;
+      const idx = list.findIndex((s) => lower.includes(s.toLowerCase()));
+      if (idx >= 0) {
+        const id = ["vivienda", "oficina", "nave", "obra"][idx];
+        setSelSpace(id);
+        setStep("need");
+        addBot(isEs ? "¿Qué necesitas resolver?" : "What do you need to solve?");
+        return;
+      }
+      addBot(
+        isEs
+          ? "Dime el espacio: vivienda, oficina, nave o obra nueva."
+          : "Tell me the space: home, office, warehouse or new build."
+      );
+      return;
+    }
+
+    if (step === "need") {
+      const list = isEs ? needsEs : needsEn;
+      const idMap = [
+        "ruido",
+        "termico",
+        "humedad",
+        "distribucion",
+        "techo",
+        "acabado",
+      ];
+      const idx = list.findIndex((s) => lower.includes(s.toLowerCase()));
+      if (idx >= 0) {
+        setSelNeed(idMap[idx]);
+        setStep("m2");
+        addBot(
+          isEs
+            ? "¿Superficie aproximada en m²? (deja 40 si no lo sabes)"
+            : "Approximate area in m²? (leave 40 if unsure)"
+        );
+        return;
+      }
+      addBot(
+        isEs
+          ? "Dime la necesidad: ruido, frío/calor, humedad, distribución, techo o acabado."
+          : "Tell me the need: noise, cold/heat, damp, layout, ceiling or finish."
+      );
+      return;
+    }
+
+    if (step === "m2") {
+      const n = Number(text.replace(/[^0-9]/g, ""));
+      if (n && n > 0 && n <= 5000) {
+        setM2(n);
+        setStep("done");
+        showResult();
+        return;
+      }
+      addBot(
+        isEs ? "Dime un número de metros cuadrados." : "Tell me a number of square metres."
+      );
+      return;
+    }
+  };
+
+  const callAI = async (text: string) => {
+    const history = messages.map((m) => ({
+      role: m.role === "bot" ? "assistant" : "user",
+      content: m.text,
+    }));
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          messages: [...history, { role: "user", content: text }],
+          locale,
+        }),
+      });
+
+      if (!res.ok) {
+        addBot(
+          isEs
+            ? "El asistente no respondió. Vamos a hacerlo por aquí: ¿en qué espacio trabajas? (vivienda, oficina, nave u obra nueva)"
+            : "The assistant didn't respond. Let's do it locally: what space are you working on? (home, office, warehouse or new build)"
+        );
+        setStep("space");
+        return;
+      }
+
+      const data = await res.json();
+      addBot(cleanMarkdown(data.reply || ""));
+    } catch {
+      addBot(
+        isEs
+          ? "No pude contactar con el asistente. Vamos a hacerlo por aquí: ¿en qué espacio trabajas? (vivienda, oficina, nave u obra nueva)"
+          : "I couldn't reach the assistant. Let's do it locally: what space are you working on? (home, office, warehouse or new build)"
+      );
+      setStep("space");
+    }
+  };
+
+  const showResult = () => {
+    const [lo, hi] = selNeed ? (prices[selNeed] ?? [30, 50]) : [30, 50];
+    const round = (n: number) => Math.round((n * m2) / 50) * 50;
+    const low = round(lo);
+    const high = round(hi);
+    const pre = userName ? (isEs ? `${userName}, ` : `Hi ${userName}, `) : "";
+    addBot(
+      isEs
+        ? `${pre}Coste orientativo para ${m2} m²: ${low}–${high} € (sin IVA).`
+        : `${pre}Estimated cost for ${m2} m²: ${low}–${high} € (excl. VAT).`
+    );
+    const msg = isEs
+      ? `Hola Decoplast, quiero pedir presupuesto.\nCliente: ${userName ?? "—"}\nEspacio: ${selSpace}\nNecesidad: ${selNeed}\nSuperficie: ${m2} m²\nCoste orientativo: ${low}–${high} € (sin IVA)\nGracias.`
+      : `Hi Decoplast, I'd like a budget.\nClient: ${userName ?? "—"}\nSpace: ${selSpace}\nNeed: ${selNeed}\nArea: ${m2} m²\nEstimated cost: ${low}–${high} € (excl. VAT)\nThanks.`;
+    setWaMsg(msg);
+    setStep("idle");
+  };
+
+  const resetChat = () => {
+    setStep("idle");
+    setSelSpace(null);
+    setSelNeed(null);
+    setM2(40);
+    setUserName(null);
+    setWaMsg(null);
+    setMessages([]);
+    setOpen(false);
+    setAiReady(null);
+    setIsSpeaking(false);
+  };
+
+  const isMobile = typeof window !== "undefined" && window.innerWidth <= 900;
+
+  const speakingAnim = isSpeaking
+    ? {
+        animation: "talk 0.6s ease-in-out infinite",
+      }
+    : {};
+
+  return (
+    <>
+      <button
+        className="chat-toggle"
+        aria-label={isEs ? "Abrir chat Decoplast" : "Open Decoplast chat"}
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        style={{
+          position: "fixed",
+          zIndex: 75,
+          bottom: isMobile ? 120 : 26,
+          left: isMobile ? 26 : "auto",
+          right: isMobile ? "auto" : 100,
+          width: 56,
+          height: 56,
+          borderRadius: 0,
+          background: "var(--amber)",
+          color: "#090909",
+          border: "0",
+          cursor: "pointer",
+          fontFamily: "var(--mono)",
+          fontSize: 10,
+          letterSpacing: "0.18em",
+          textTransform: "uppercase",
+          fontWeight: 600,
+          display: "grid",
+          placeItems: "center",
+          boxShadow: "0 14px 46px rgba(0,0,0,0.55)",
+          transition: "transform 0.35s var(--ease), box-shadow 0.35s var(--ease)",
+          WebkitTapHighlightColor: "transparent",
+          opacity: 1,
+          animation: open ? "none" : "chatPulse 2.5s infinite",
+        }}
+      >
+        <span style={{ fontSize: 20, lineHeight: 1 }}>💬</span>
+      </button>
+
+      {open && (
+        <div
+          style={{
+            position: "fixed",
+            zIndex: 76,
+            bottom: isMobile ? 190 : 96,
+            left: isMobile ? 16 : "auto",
+            right: isMobile ? "auto" : 26,
+            width: isMobile ? `calc(100vw - 32px)` : 400,
+            height: isMobile ? `calc(100vh - 220px)` : 600,
+            background: "var(--panel)",
+            border: "1px solid var(--line)",
+            boxShadow: "0 40px 90px rgba(0,0,0,0.55)",
+            display: "flex",
+            flexDirection: "column",
+            borderRadius: 0,
+            overflow: "hidden",
+            WebkitTapHighlightColor: "transparent",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              padding: "14px 20px",
+              borderBottom: "1px solid var(--line)",
+              background: "var(--bg-2)",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <div
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: 8,
+                  background: "var(--amber)",
+                  display: "grid",
+                  placeItems: "center",
+                  animation: isSpeaking ? "talk 0.6s ease-in-out infinite" : "nod 3s ease-in-out infinite",
+                }}
+                dangerouslySetInnerHTML={{ __html: botAvatarSvg }}
+              />
+              <span
+                style={{
+                  fontFamily: "var(--mono)",
+                  fontSize: 11,
+                  letterSpacing: "0.22em",
+                  textTransform: "uppercase",
+                  fontWeight: 700,
+                  color: "var(--ink)",
+                }}
+              >
+                DECOPLAST
+              </span>
+            </div>
+            <button
+              onClick={resetChat}
+              style={{
+                background: "transparent",
+                border: "0",
+                color: "var(--dim)",
+                cursor: "pointer",
+                fontSize: 20,
+                lineHeight: 1,
+                padding: 0,
+              }}
+              aria-label={isEs ? "Cerrar chat" : "Close chat"}
+            >
+              ×
+            </button>
+          </div>
+
+          <style>{`
+            @keyframes talk {
+              0%, 100% { transform: scaleY(1); }
+              50% { transform: scaleY(0.85); }
+            }
+            @keyframes blink {
+              0%, 90%, 100% { transform: scaleY(1); }
+              95% { transform: scaleY(0.1); }
+            }
+            @keyframes chatPulse {
+              0%, 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.6); }
+              50% { box-shadow: 0 0 0 8px rgba(245, 158, 11, 0.3); }
+            }
+            @keyframes nod {
+              0%, 100% { transform: translateY(0); }
+              50% { transform: translateY(-4px); }
+            }
+          `}</style>
+
+          <div
+            ref={msgsContainer}
+            style={{
+              flex: 1,
+              overflowY: "auto",
+              padding: 16,
+              display: "flex",
+              flexDirection: "column",
+              gap: 14,
+              background: "var(--panel)",
+            }}
+          >
+            {messages.map((m) => (
+              <div
+                key={m.id}
+                style={{
+                  display: "flex",
+                  flexDirection: m.role === "user" ? "row-reverse" : "row",
+                  alignItems: "flex-start",
+                  gap: 10,
+                  maxWidth: "100%",
+                }}
+              >
+                {m.role === "bot" && (
+                  <div
+                    style={{
+                      width: 34,
+                      height: 34,
+                      borderRadius: 8,
+                      background: "var(--amber)",
+                      display: "grid",
+                      placeItems: "center",
+                      flexShrink: 0,
+                      animation: isSpeaking ? "talk 0.6s ease-in-out infinite" : "nod 3s ease-in-out infinite",
+                    }}
+                    dangerouslySetInnerHTML={{ __html: botAvatarSvg }}
+                  />
+                )}
+                <div
+                  style={{
+                    padding: "10px 14px",
+                    borderRadius: 10,
+                    background:
+                      m.role === "user" ? "var(--amber)" : "var(--panel-2)",
+                    color: m.role === "user" ? "#090909" : "var(--ink)",
+                    fontSize: 14,
+                    lineHeight: 1.5,
+                    fontFamily: "var(--sans)",
+                    border: `1px solid ${
+                      m.role === "user" ? "var(--amber)" : "var(--line)"
+                    }`,
+                    maxWidth: "80%",
+                    borderTopRightRadius:
+                      m.role === "user" ? 0 : 10,
+                    borderTopLeftRadius:
+                      m.role === "user" ? 10 : 0,
+                  }}
+                >
+                  {m.text}
+                </div>
+                {m.role === "user" && (
+                  <div
+                    style={{
+                      width: 34,
+                      height: 34,
+                      borderRadius: 8,
+                      background: "var(--panel-2)",
+                      border: "1px solid var(--line)",
+                      display: "grid",
+                      placeItems: "center",
+                      flexShrink: 0,
+                    }}
+                    dangerouslySetInnerHTML={{ __html: userAvatarSvg }}
+                  />
+                )}
+              </div>
+            ))}
+
+            {isSpeaking && (
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <div
+                  style={{
+                    width: 34,
+                    height: 34,
+                    borderRadius: 8,
+                    background: "var(--amber)",
+                    display: "grid",
+                    placeItems: "center",
+                    animation: "talk 0.6s ease-in-out infinite",
+                  }}
+                  dangerouslySetInnerHTML={{ __html: botAvatarSvg }}
+                />
+                <div
+                  style={{
+                    padding: "8px 14px",
+                    borderRadius: 10,
+                    background: "var(--panel-2)",
+                    color: "var(--dim)",
+                    fontSize: 13,
+                    fontFamily: "var(--sans)",
+                    borderTopRightRadius: 0,
+                    borderTopLeftRadius: 10,
+                    border: "1px solid var(--line)",
+                  }}
+                >
+                  Escribiendo…
+                </div>
+              </div>
+            )}
+
+            {step === "space" && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 8 }}>
+                {spacesEs.map((s, i) => (
+                  <button
+                    key={i}
+                    onClick={() => handleQuick(isEs ? s : spacesEn[i])}
+                    style={{
+                      padding: "10px 14px",
+                      textAlign: "left",
+                      fontSize: 13,
+                      color: "var(--ink)",
+                      background: "var(--panel-2)",
+                      border: "1px solid var(--line)",
+                      cursor: "pointer",
+                      borderRadius: 6,
+                    }}
+                  >
+                    {isEs ? s : spacesEn[i]}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {step === "need" && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 8 }}>
+                {needsEs.map((n, i) => (
+                  <button
+                    key={i}
+                    onClick={() => handleQuick(isEs ? n : needsEn[i])}
+                    style={{
+                      padding: "10px 14px",
+                      textAlign: "left",
+                      fontSize: 13,
+                      color: "var(--ink)",
+                      background: "var(--panel-2)",
+                      border: "1px solid var(--line)",
+                      cursor: "pointer",
+                      borderRadius: 6,
+                    }}
+                  >
+                    {isEs ? n : needsEn[i]}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {step === "m2" && (
+              <div style={{ marginTop: 8, display: "flex", gap: 8, alignItems: "center" }}>
+                <input
+                  type="number"
+                  min="5"
+                  max="5000"
+                  value={m2}
+                  onChange={(e) =>
+                    setM2(
+                      Math.max(5, Math.min(5000, Number(e.target.value) || 40))
+                    )
+                  }
+                  placeholder="m²"
+                  style={{
+                    flex: 1,
+                    padding: "10px 14px",
+                    background: "var(--bg)",
+                    border: "1px solid var(--line)",
+                    color: "var(--ink)",
+                    fontSize: 14,
+                    borderRadius: 6,
+                  }}
+                />
+                <button
+                  onClick={() => {
+                    setStep("done");
+                    showResult();
+                  }}
+                  style={{
+                    padding: "10px 18px",
+                    background: "var(--amber)",
+                    color: "#090909",
+                    border: "0",
+                    cursor: "pointer",
+                    fontSize: 12,
+                    fontFamily: "var(--mono)",
+                    textTransform: "uppercase",
+                    fontWeight: 600,
+                    borderRadius: 6,
+                  }}
+                >
+                  {isEs ? "Calcular" : "Calculate"}
+                </button>
+              </div>
+            )}
+
+            {waMsg && (
+              <button
+                onClick={() =>
+                  window.open(waLink(waMsg), "_blank", "noopener,noreferrer")
+                }
+                style={{
+                  marginTop: 12,
+                  padding: "12px 18px",
+                  background: "var(--amber)",
+                  color: "#090909",
+                  border: "0",
+                  cursor: "pointer",
+                  fontSize: 13,
+                  fontFamily: "var(--mono)",
+                  textTransform: "uppercase",
+                  fontWeight: 600,
+                  width: "100%",
+                  borderRadius: 6,
+                }}
+              >
+                {isEs ? "Enviar por WhatsApp" : "Send on WhatsApp"} →
+              </button>
+            )}
+
+            <div ref={msgsEnd} style={{ height: 20 }} />
+          </div>
+
+          <form
+            onSubmit={onSend}
+            style={{
+              padding: "12px 16px",
+              borderTop: "1px solid var(--line)",
+              background: "var(--bg-2)",
+              display: "flex",
+              gap: 8,
+            }}
+          >
+            <input
+              autoFocus
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder={isEs ? "Escribe tu mensaje…" : "Type your message…"}
+              style={{
+                flex: 1,
+                padding: "10px 14px",
+                background: "var(--bg)",
+                border: "1px solid var(--line)",
+                color: "var(--ink)",
+                fontSize: 14,
+                fontFamily: "var(--sans)",
+                borderRadius: 6,
+              }}
+            />
+            <button
+              type="submit"
+              style={{
+                padding: "10px 18px",
+                background: "var(--amber)",
+                color: "#090909",
+                border: "0",
+                cursor: "pointer",
+                fontSize: 12,
+                fontFamily: "var(--mono)",
+                textTransform: "uppercase",
+                fontWeight: 600,
+                borderRadius: 6,
+              }}
+            >
+              →
+            </button>
+          </form>
+        </div>
+      )}
+    </>
+  );
+}
