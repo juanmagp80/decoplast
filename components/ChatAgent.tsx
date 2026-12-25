@@ -376,8 +376,8 @@ export default function ChatAgent({ locale }: { locale: Locale }) {
         onClick={() => setOpen((o) => !o)}
         style={{
           position: "fixed",
-          zIndex: 75,
-          bottom: isMobile ? 120 : 26,
+          zIndex: 85,
+          bottom: isMobile ? 100 : 26,
           left: isMobile ? 26 : "auto",
           right: isMobile ? "auto" : 100,
           width: 56,
@@ -408,12 +408,13 @@ export default function ChatAgent({ locale }: { locale: Locale }) {
         <div
           style={{
             position: "fixed",
-            zIndex: 76,
-            bottom: isMobile ? 190 : 96,
+            zIndex: 86,
+            bottom: isMobile ? 170 : 96,
             left: isMobile ? 16 : "auto",
             right: isMobile ? "auto" : 26,
             width: isMobile ? `calc(100vw - 32px)` : 400,
-            height: isMobile ? `calc(100vh - 220px)` : 600,
+            maxWidth: isMobile ? `calc(100vw - 32px)` : "400px",
+            height: isMobile ? `calc(100vh - 200px)` : 600,
             background: "var(--panel)",
             border: "1px solid var(--line)",
             boxShadow: "0 40px 90px rgba(0,0,0,0.55)",
