@@ -377,9 +377,8 @@ export default function ChatAgent({ locale }: { locale: Locale }) {
         style={{
           position: "fixed",
           zIndex: 85,
-          top: isMobile ? 100 : 26,
-          left: isMobile ? 26 : "auto",
-          right: isMobile ? "auto" : 100,
+          top: "45%",
+          right: isMobile ? 26 : 100,
           width: 56,
           height: 56,
           borderRadius: 0,
@@ -409,9 +408,8 @@ export default function ChatAgent({ locale }: { locale: Locale }) {
           style={{
             position: "fixed",
             zIndex: 86,
-            top: isMobile ? 60 : 96,
-            left: isMobile ? 16 : "auto",
-            right: isMobile ? "auto" : 26,
+            top: "40%",
+            right: isMobile ? 16 : 26,
             width: isMobile ? `calc(100vw - 32px)` : 400,
             maxWidth: isMobile ? `calc(100vw - 32px)` : "400px",
             height: isMobile ? `calc(100vh - 120px)` : 600,
