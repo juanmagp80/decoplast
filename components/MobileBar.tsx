@@ -38,6 +38,14 @@ export default function MobileBar({ locale }: { locale: Locale }) {
           <span>{ui[locale].whatsapp}</span>
         </a>
         <a
+          className="mobile-bar__btn mobile-bar__btn--chat"
+          href="javascript:void(0)"
+          onClick={() => setOpen((o) => !o)}
+          aria-label={isEs ? "Abrir chat Decoplast" : "Open Decoplast chat"}
+        >
+          <span>{ui[locale].chat}</span>
+        </a>
+        <a
           className="mobile-bar__btn mobile-bar__btn--call"
           href={`tel:${brand.phoneRaw}`}
         >
