@@ -111,6 +111,7 @@ export const ui = {
     quote: "Request a survey",
     whatsapp: "WhatsApp",
     whatsappCta: "Message us on WhatsApp",
+    chat: "Chat",
     scroll: "Scroll to take the build apart",
     scrollShort: "Scroll",
     langLabel: "Versión en español",
