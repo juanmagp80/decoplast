@@ -1,11 +1,14 @@
 "use client";
 
+import { useState } from "react";
 import { contact, ui, type Locale } from "@/lib/content";
 import { waLink } from "@/lib/links";
 import { useSiteContent } from "@/lib/site-content";
 
 export default function MobileBar({ locale }: { locale: Locale }) {
   const { brand } = useSiteContent();
+  const [open, setOpen] = useState(false);
+  const isEs = locale === "es";
   const msg =
     locale === "es"
       ? "Hola Decoplast, quiero pedir presupuesto para una obra."

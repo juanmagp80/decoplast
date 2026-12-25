@@ -64,6 +64,7 @@ export const ui = {
     quote: "Pedir medición",
     whatsapp: "WhatsApp",
     whatsappCta: "Hablemos por WhatsApp",
+    chat: "Chat",
     scroll: "Desliza para desmontar la obra",
     scrollShort: "Desliza",
     langLabel: "Versión en inglés",
