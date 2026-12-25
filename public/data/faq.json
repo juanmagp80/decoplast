@@ -1,0 +1,12 @@
+{
+  "items": [
+    { "q": "¿Cuánto tarda la obra?", "a": "Un techo o un tabique de vivienda suele resolverse en 2–4 días de trabajo. Una reforma completa depende de metros, accesos y acabados. En la visita te damos un plazo por fases." },
+    { "q": "¿Puedo seguir viviendo en casa?", "a": "En la mayoría de trabajos, sí. Sectorizamos, protegemos y limpiamos a diario. Si hay que dejar una zona libre o desalojarla, te lo decimos antes de empezar." },
+    { "q": "¿Se genera mucho polvo?", "a": "El pladur genera menos escombro que la obra húmeda, pero hay corte y lijado. Usamos aspiración, plásticos y corte controlado, y dejamos la zona limpia al terminar." },
+    { "q": "¿Necesito licencia o permiso?", "a": "Para tabiques y techos interiores normalmente no. Si la obra afecta a fachada, estructura o uso del edificio, te indicamos qué trámite corresponde antes de empezar." },
+    { "q": "¿El presupuesto es cerrado?", "a": "Sí: partidas, materiales y espesores definidos. Si durante la obra aparece un imprevisto o quieres un cambio, se presupuesta aparte y por escrito antes de ejecutarlo." },
+    { "q": "¿Qué garantía tenéis?", "a": "La de los materiales y la de nuestra ejecución. Te entregamos las condiciones y respondemos ante cualquier defecto de montaje." },
+    { "q": "¿Hacéis también el acabado?", "a": "Sí. Podemos entregar la estancia enlucida y lista para usar, o dejar el soporte preparado para tu pintor. Tú eliges hasta dónde llegamos." },
+    { "q": "¿Trabajáis fuera de Málaga?", "a": "Trabajamos en Málaga capital y provincia. Para desplazamientos largos lo valoramos en el presupuesto, sin sorpresas después." }
+  ]
+}
