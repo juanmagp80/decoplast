@@ -4,6 +4,7 @@ import { useState } from "react";
 import { contact, ui, type Locale } from "@/lib/content";
 import { waLink } from "@/lib/links";
 import { useSiteContent } from "@/lib/site-content";
+import ChatAgent from "./ChatAgent";
 
 export default function MobileBar({ locale }: { locale: Locale }) {
   const { brand } = useSiteContent();
@@ -56,6 +57,8 @@ export default function MobileBar({ locale }: { locale: Locale }) {
           <span className="mono">{brand.phone}</span>
         </a>
       </div>
+
+      {open && <ChatAgent locale={locale} open={true} onOpenChange={setOpen} />}
     </>
   );
 }

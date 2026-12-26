@@ -124,10 +124,19 @@ const userAvatarSvg = `
 </svg>
 `;
 
-export default function ChatAgent({ locale }: { locale: Locale }) {
+export default function ChatAgent({ locale, open: controlledOpen, onOpenChange }: { locale: Locale; open?: boolean; onOpenChange?: (open: boolean) => void }) {
   const t = ui[locale];
   const isEs = locale === "es";
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const isControlled = controlledOpen !== undefined;
+  const open = isControlled ? controlledOpen : internalOpen;
+  const setOpen = (next: boolean) => {
+    if (isControlled) {
+      onOpenChange?.(next);
+    } else {
+      setInternalOpen(next);
+    }
+  };
   const [step, setStep] = useState<Step>("idle");
   const [m2, setM2] = useState(40);
   const [selSpace, setSelSpace] = useState<string | null>(null);
@@ -399,7 +408,7 @@ export default function ChatAgent({ locale }: { locale: Locale }) {
         className="chat-toggle"
         aria-label={isEs ? "Abrir chat Decoplast" : "Open Decoplast chat"}
         aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => setOpen(!open)}
         style={{
           position: "fixed",
           zIndex: 85,
