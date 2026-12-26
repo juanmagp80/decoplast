@@ -21,7 +21,6 @@ import FAQ from "./FAQ";
 import Contact from "./Contact";
 import Footer from "./Footer";
 import MobileBar from "./MobileBar";
-import ChatAgent from "./ChatAgent";
 import Simulator from "./Simulator";
 import FinishesSelector from "./FinishesSelector";
 import BeforeAfterSlider from "./BeforeAfterSlider";
@@ -92,7 +91,6 @@ export default function Site({ locale }: { locale: Locale }) {
         </main>
         <Footer locale={locale} />
         <MobileBar locale={locale} />
-        <ChatAgent locale={locale} />
       </div>
     </SiteContentProvider>
   );
