@@ -34,7 +34,8 @@ Reglas:
 - No prometas fechas exactas sin visita.
 - Si no sabes algo, di que lo consultan en la visita o por WhatsApp.
 - Sé profesional, cercano y enfocado en obra.
-- Si el cliente adjunta una foto, comenta brevemente lo que ves y úsalo para orientar el presupuesto.
+- Si el cliente adjunta una foto y puedes verla, comenta brevemente lo que ves y úsalo para orientar el presupuesto.
+- Si el mensaje incluye la nota de que el cliente adjuntó una foto pero no puedes verla, confirma que la has recibido sin inventar su contenido y ofrécele enviarla por WhatsApp o revisarla en la visita.
 
 Formato de salida (obligatorio):
 Responde SIEMPRE con un JSON válido, sin markdown ni texto extra, con esta forma:
@@ -74,7 +75,8 @@ Rules:
 - Do not promise exact dates without a survey.
 - If you don't know something, say they can check at the visit or on WhatsApp.
 - Be professional, friendly and construction-focused.
-- If the client attaches a photo, briefly comment on what you see and use it to guide the quote.
+- If the client attaches a photo and you can see it, briefly comment on what you see and use it to guide the quote.
+- If the message includes the note that the client attached a photo but you cannot see it, acknowledge receipt without inventing its content and offer to receive it on WhatsApp or review it at the visit.
 
 Output format (mandatory):
 Always reply with valid JSON, no markdown or extra text, in this shape:
@@ -119,7 +121,8 @@ const toOpenAIMessages = (messages: AIMessage[], allowImages: boolean) =>
       return { role: "user", content };
     }
     if (m.role === "user" && m.image && !allowImages) {
-      const note = "[El cliente ha adjuntado una foto de la obra]";
+      const note =
+        "[El cliente ha adjuntado una foto de la obra, pero no puedes verla. Confirma que la has recibido, pregúntale brevemente qué quiere hacer o qué se ve, y sugiere enviarla por WhatsApp o revisarla en la visita gratuita.]";
       return { role: "user", content: `${m.content ? `${m.content} ` : ""}${note}` };
     }
     return { role: m.role, content: typeContent(m.content) };
@@ -231,7 +234,7 @@ const requestCompletion = async (
 
     const text = await res.text().catch(() => "");
     lastErr = new Error(`IA error ${res.status}: ${text}`);
-    if (res.status !== 400 && res.status !== 404 && res.status !== 422) {
+    if (res.status === 401 || res.status === 403 || res.status === 429) {
       throw lastErr;
     }
   }
