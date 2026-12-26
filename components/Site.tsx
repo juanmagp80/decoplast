@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { ui, type Locale } from "@/lib/content";
 import { SiteContentProvider } from "@/lib/site-content";
 import SmoothScroll from "./SmoothScroll";
@@ -21,11 +21,14 @@ import FAQ from "./FAQ";
 import Contact from "./Contact";
 import Footer from "./Footer";
 import MobileBar from "./MobileBar";
+import ChatAgent from "./ChatAgent";
 import Simulator from "./Simulator";
 import FinishesSelector from "./FinishesSelector";
 import BeforeAfterSlider from "./BeforeAfterSlider";
 
 export default function Site({ locale }: { locale: Locale }) {
+  const [chatOpen, setChatOpen] = useState(false);
+
   useEffect(() => {
     document.documentElement.lang = locale;
   }, [locale]);
@@ -90,8 +93,9 @@ export default function Site({ locale }: { locale: Locale }) {
           <BeforeAfterSlider locale={locale} />
         </main>
         <Footer locale={locale} />
-        <MobileBar locale={locale} />
+        <MobileBar locale={locale} onChat={() => setChatOpen((o) => !o)} />
       </div>
+      <ChatAgent locale={locale} open={chatOpen} onOpenChange={setChatOpen} />
     </SiteContentProvider>
   );
 }

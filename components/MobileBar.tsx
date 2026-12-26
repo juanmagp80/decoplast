@@ -1,14 +1,11 @@
 "use client";
 
-import { useState } from "react";
 import { contact, ui, type Locale } from "@/lib/content";
 import { waLink } from "@/lib/links";
 import { useSiteContent } from "@/lib/site-content";
-import ChatAgent from "./ChatAgent";
 
-export default function MobileBar({ locale }: { locale: Locale }) {
+export default function MobileBar({ locale, onChat }: { locale: Locale; onChat: () => void }) {
   const { brand } = useSiteContent();
-  const [open, setOpen] = useState(false);
   const isEs = locale === "es";
   const msg =
     locale === "es"
@@ -44,7 +41,7 @@ export default function MobileBar({ locale }: { locale: Locale }) {
         <a
           className="mobile-bar__btn mobile-bar__btn--chat"
           href="javascript:void(0)"
-          onClick={() => setOpen((o) => !o)}
+          onClick={onChat}
           aria-label={isEs ? "Abrir chat Decoplast" : "Open Decoplast chat"}
         >
           <span>{ui[locale].chat}</span>
@@ -57,8 +54,6 @@ export default function MobileBar({ locale }: { locale: Locale }) {
           <span className="mono">{brand.phone}</span>
         </a>
       </div>
-
-      {open && <ChatAgent locale={locale} open={true} onOpenChange={setOpen} />}
     </>
   );
 }
