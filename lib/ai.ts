@@ -38,7 +38,8 @@ Reglas:
 
 Formato de salida (obligatorio):
 Responde SIEMPRE con un JSON válido, sin markdown ni texto extra, con esta forma:
-{"reply": "texto para el cliente", "options": ["opción 1", "opción 2"]}
+{"reply": "texto para el cliente", "options": ["opción 1", "opción 2"], "whatsapp": false}
+- "whatsapp" debe ser true cuando tu respuesta invite al cliente a escribir por WhatsApp o incluya el teléfono (por ejemplo al dar un precio orientativo o cerrar la visita).
 - "options" son respuestas cortas que el cliente puede pulsar. Inclúyelas siempre que hagas una pregunta con opciones cerradas:
   - Espacio: ["Vivienda / piso", "Oficina o local", "Nave o industrial", "Obra nueva"]
   - Necesidad: ["Ruido / vecinos", "Frío o calor", "Humedad", "Distribución / tabiques", "Techo técnico", "Enlucido / acabado"]
@@ -77,7 +78,8 @@ Rules:
 
 Output format (mandatory):
 Always reply with valid JSON, no markdown or extra text, in this shape:
-{"reply": "text for the client", "options": ["option 1", "option 2"]}
+{"reply": "text for the client", "options": ["option 1", "option 2"], "whatsapp": false}
+- "whatsapp" must be true when your reply invites the client to write on WhatsApp or includes the phone number (for example when giving an indicative price or closing the visit).
 - "options" are short answers the client can tap. Include them whenever you ask a closed-choice question:
   - Space: ["Home / apartment", "Office or retail", "Warehouse or industrial", "New build"]
   - Need: ["Noise / neighbours", "Cold or heat", "Damp", "Layout / partitions", "Technical ceiling", "Plastering / finish"]
@@ -93,7 +95,7 @@ export type AIMessage =
       image?: string;
     };
 
-export type AIReply = { reply: string; options: string[] };
+export type AIReply = { reply: string; options: string[]; whatsapp: boolean };
 
 const typeContent = (content: string) => content;
 
@@ -140,7 +142,11 @@ const parseReply = (raw: string, fallbackOptions: string[] = []): AIReply => {
               .map((o: string) => o.trim())
               .slice(0, 6)
           : [];
-        return { reply: obj.reply, options };
+        return {
+          reply: obj.reply,
+          options,
+          whatsapp: obj.whatsapp === true,
+        };
       }
     } catch {
       // ignore
@@ -148,17 +154,30 @@ const parseReply = (raw: string, fallbackOptions: string[] = []): AIReply => {
     return null;
   };
 
+  const wantsWhatsapp = (s: string) =>
+    /whatsapp|611\s*431\s*011/i.test(s);
+
   const direct = tryParse(cleaned);
-  if (direct) return direct;
+  if (direct) {
+    return {
+      ...direct,
+      whatsapp: direct.whatsapp || wantsWhatsapp(direct.reply),
+    };
+  }
 
   const start = cleaned.indexOf("{");
   const end = cleaned.lastIndexOf("}");
   if (start >= 0 && end > start) {
     const sliced = tryParse(cleaned.slice(start, end + 1));
-    if (sliced) return sliced;
+    if (sliced) {
+      return {
+        ...sliced,
+        whatsapp: sliced.whatsapp || wantsWhatsapp(sliced.reply),
+      };
+    }
   }
 
-  return { reply: text, options: fallbackOptions };
+  return { reply: text, options: fallbackOptions, whatsapp: wantsWhatsapp(text) };
 };
 
 const callModel = async (

@@ -39,9 +39,9 @@ export async function POST(req: Request) {
           }
     );
 
-    const { reply, options } = await chatWithAI(formatted, locale);
+    const { reply, options, whatsapp } = await chatWithAI(formatted, locale);
 
-    return NextResponse.json({ reply, options });
+    return NextResponse.json({ reply, options, whatsapp });
   } catch (err: any) {
     return NextResponse.json(
       {

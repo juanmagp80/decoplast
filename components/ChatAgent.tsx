@@ -4,7 +4,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ui, brand, type Locale } from "@/lib/content";
 import { waLink } from "@/lib/links";
 
-type Message = { id: number; role: "bot" | "user"; text: string; image?: string };
+type Message = {
+  id: number;
+  role: "bot" | "user";
+  text: string;
+  image?: string;
+  whatsapp?: boolean;
+};
 type Step = "idle" | "space" | "need" | "m2" | "done";
 
 const spacesEs = [
@@ -164,9 +170,9 @@ export default function ChatAgent({ locale, open: controlledOpen, onOpenChange }
     }
   }, []);
 
-  const addBot = useCallback((text: string) => {
+  const addBot = useCallback((text: string, whatsapp?: boolean) => {
     const id = Date.now() + Math.random();
-    setMessages((prev) => [...prev, { id, role: "bot", text }]);
+    setMessages((prev) => [...prev, { id, role: "bot", text, whatsapp }]);
   }, []);
 
   const addUser = useCallback((text: string, image?: string) => {
@@ -259,6 +265,20 @@ export default function ChatAgent({ locale, open: controlledOpen, onOpenChange }
 
   const handleQuick = (text: string) => {
     sendMessage(text);
+  };
+
+  const buildWaMessage = () => {
+    if (waMsg) return waMsg;
+    const lines = [
+      isEs
+        ? "Hola Decoplast, quiero pedir presupuesto."
+        : "Hi Decoplast, I'd like a quote.",
+    ];
+    if (userName) lines.push(isEs ? `Cliente: ${userName}` : `Client: ${userName}`);
+    if (selSpace) lines.push(isEs ? `Espacio: ${selSpace}` : `Space: ${selSpace}`);
+    if (selNeed) lines.push(isEs ? `Necesidad: ${selNeed}` : `Need: ${selNeed}`);
+    if (selNeed) lines.push(isEs ? `Superficie: ${m2} m²` : `Area: ${m2} m²`);
+    return lines.join("\n");
   };
 
   const extractName = (text: string): string | null => {
@@ -363,7 +383,11 @@ export default function ChatAgent({ locale, open: controlledOpen, onOpenChange }
       }
 
       const data = await res.json();
-      addBot(cleanMarkdown(data.reply || ""));
+      const replyText = cleanMarkdown(data.reply || "");
+      const wantsWa =
+        Boolean(data.whatsapp) ||
+        /whatsapp|611\s*431\s*011/i.test(replyText);
+      addBot(replyText, wantsWa);
       setOptions(
         Array.isArray(data.options)
           ? data.options
@@ -676,6 +700,32 @@ export default function ChatAgent({ locale, open: controlledOpen, onOpenChange }
                     />
                   )}
                   {m.text}
+                  {m.role === "bot" && m.whatsapp && (
+                    <div style={{ marginTop: 10 }}>
+                      <a
+                        href={waLink(buildWaMessage())}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 6,
+                          padding: "10px 14px",
+                          background: "var(--amber)",
+                          color: "#090909",
+                          borderRadius: 6,
+                          textDecoration: "none",
+                          fontFamily: "var(--mono)",
+                          fontSize: 11,
+                          letterSpacing: "0.12em",
+                          textTransform: "uppercase",
+                          fontWeight: 700,
+                        }}
+                      >
+                        {isEs ? "Abrir WhatsApp" : "Open WhatsApp"} →
+                      </a>
+                    </div>
+                  )}
                 </div>
                 {m.role === "user" && (
                   <div
