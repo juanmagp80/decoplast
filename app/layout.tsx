@@ -87,10 +87,10 @@ export const metadata: Metadata = {
 } as const;
 
 export const viewport: Viewport = {
-  themeColor: "#070808",
+  themeColor: "#f7f5f2",
   width: "device-width",
   initialScale: 1,
-  colorScheme: "dark",
+  colorScheme: "light",
 };
 
 const jsonLd = [
@@ -229,9 +229,9 @@ export default function RootLayout({
         <link rel="icon" href="/favicon.ico" />
         <link rel="apple-touch-icon" href="/icon.png" />
         <link rel="manifest" href="/manifest.json" />
-        <meta name="theme-color" content="#070808" />
+        <meta name="theme-color" content="#f7f5f2" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
-        <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+        <meta name="apple-mobile-web-app-status-bar-style" content="default" />
         <meta name="apple-mobile-web-app-title" content="Decoplast" />
         <meta name="application-name" content="Decoplast" />
         <meta name="format-detection" content="telephone=no" />

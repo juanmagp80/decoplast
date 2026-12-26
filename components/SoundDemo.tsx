@@ -84,12 +84,12 @@ export default function SoundDemo({ locale }: { locale: Locale }) {
           const v = (data[idx] ?? 0) / 255;
           const bh = Math.max(1, v * h * 0.92);
           g.fillStyle = isWith
-            ? `rgba(73,204,164,${0.32 + v * 0.6})`
-            : `rgba(209,235,200,${0.2 + v * 0.55})`;
+            ? `rgba(15,118,110,${0.45 + v * 0.55})`
+            : `rgba(138,131,122,${0.35 + v * 0.55})`;
           g.fillRect(i * (bw + gap), (h - bh) / 2, bw, bh);
         }
 
-        g.fillStyle = "rgba(73,204,164,0.25)";
+        g.fillStyle = "rgba(15,118,110,0.3)";
         g.fillRect(0, h / 2, w, 1);
       }
     }
