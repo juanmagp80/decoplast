@@ -259,10 +259,14 @@ export default function ChatAgent({ locale, open: controlledOpen, onOpenChange }
     scrollToBottom();
   }, [messages, open, scrollToBottom]);
 
+  const makeGreeting = (): Message => ({
+    id: Date.now() + Math.random(),
+    role: "bot",
+    text: randomPick(isEs ? greetingsEs : greetingsEn),
+  });
+
   useEffect(() => {
-    if (messages.length === 0) {
-      addBot(randomPick(isEs ? greetingsEs : greetingsEn));
-    }
+    setMessages((prev) => (prev.length > 0 ? prev : [makeGreeting()]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [locale]);
 
@@ -530,7 +534,7 @@ export default function ChatAgent({ locale, open: controlledOpen, onOpenChange }
     setM2(40);
     setUserName(null);
     setWaMsg(null);
-    setMessages([]);
+    setMessages([makeGreeting()]);
     setOpen(false);
     setIsSpeaking(false);
     setPhotoFile(null);
