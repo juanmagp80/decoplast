@@ -10,6 +10,7 @@ type Message = {
   text: string;
   image?: string;
   whatsapp?: boolean;
+  options?: string[];
 };
 type Step = "idle" | "space" | "need" | "m2" | "done";
 
@@ -88,6 +89,81 @@ const cleanMarkdown = (text: string): string => {
     .replace(/`/g, "");
 };
 
+const extractPartialReply = (raw: string): string => {
+  const match = raw.match(/"reply"\s*:\s*"/);
+  if (!match || match.index === undefined) return "";
+  let i = match.index + match[0].length;
+  let out = "";
+  while (i < raw.length) {
+    const ch = raw[i];
+    if (ch === '"') break;
+    if (ch === "\\") {
+      const next = raw[i + 1];
+      if (next === undefined) break;
+      if (next === "n") out += "\n";
+      else if (next === "t") out += "\t";
+      else if (next === "r") out += "";
+      else if (next === "u") {
+        if (i + 5 >= raw.length) break;
+        const code = parseInt(raw.slice(i + 2, i + 6), 16);
+        if (!Number.isNaN(code)) out += String.fromCharCode(code);
+        i += 6;
+        continue;
+      } else out += next;
+      i += 2;
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+};
+
+const parseAIResponse = (
+  raw: string
+): { reply: string; options: string[]; whatsapp: boolean } => {
+  const text = (raw ?? "").trim();
+  const cleaned = text
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/```$/i, "")
+    .trim();
+  const tryParse = (s: string): Record<string, unknown> | null => {
+    try {
+      const obj = JSON.parse(s);
+      if (obj && typeof obj === "object" && typeof obj.reply === "string") {
+        return obj as Record<string, unknown>;
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  };
+  const start = cleaned.indexOf("{");
+  const end = cleaned.lastIndexOf("}");
+  const obj =
+    tryParse(cleaned) ??
+    (start >= 0 && end > start ? tryParse(cleaned.slice(start, end + 1)) : null);
+
+  if (obj) {
+    const rawOptions = Array.isArray(obj.options) ? obj.options : [];
+    const options = rawOptions
+      .filter((o: unknown): o is string => typeof o === "string" && o.trim().length > 0)
+      .map((o: string) => o.trim())
+      .slice(0, 6);
+    return {
+      reply: String(obj.reply),
+      options,
+      whatsapp: obj.whatsapp === true,
+    };
+  }
+
+  return {
+    reply: extractPartialReply(raw) || cleaned,
+    options: [],
+    whatsapp: false,
+  };
+};
+
 const botAvatarSvg = `
 <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40" fill="none">
   <defs>
@@ -149,10 +225,8 @@ export default function ChatAgent({ locale, open: controlledOpen, onOpenChange }
   const [selNeed, setSelNeed] = useState<string | null>(null);
   const [userName, setUserName] = useState<string | null>(null);
   const [input, setInput] = useState("");
-  const [options, setOptions] = useState<string[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [waMsg, setWaMsg] = useState<string | null>(null);
-  const [aiReady, setAiReady] = useState<boolean | null>(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
@@ -189,24 +263,8 @@ export default function ChatAgent({ locale, open: controlledOpen, onOpenChange }
     if (messages.length === 0) {
       addBot(randomPick(isEs ? greetingsEs : greetingsEn));
     }
-    // Verificar si la IA está disponible (no bloquear si falla)
-    fetch("/api/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        messages: [{ role: "user", content: "ping" }],
-        locale,
-      }),
-    })
-      .then((r) => {
-        if (r.ok) setAiReady(true);
-        else if (r.status === 503) setAiReady(false);
-        // Otros errores: dejar como null (no mostrar banner de error)
-      })
-      .catch(() => {
-        // Error de red o timeout: no marcar como no disponible, seguir funcionando con flujo local
-      });
-  }, [addBot, isEs, locale, messages.length]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [locale]);
 
   const clearPhoto = () => {
     if (photoPreview) URL.revokeObjectURL(photoPreview);
@@ -222,7 +280,6 @@ export default function ChatAgent({ locale, open: controlledOpen, onOpenChange }
   ) => {
     const text = rawText.trim();
     if (!text && !image) return;
-    setOptions([]);
     addUser(
       text || (isEs ? "📷 Foto adjunta" : "📷 Photo attached"),
       image ?? undefined
@@ -354,10 +411,27 @@ export default function ChatAgent({ locale, open: controlledOpen, onOpenChange }
   };
 
   const callAI = async (text: string, image?: string) => {
-    const history = messages.map((m) => ({
+    const history = messages.slice(-10).map((m) => ({
       role: m.role === "bot" ? "assistant" : "user",
       content: m.image ? `${m.text} [foto adjunta]` : m.text,
     }));
+
+    const botId = Date.now() + Math.random();
+    setMessages((prev) => [...prev, { id: botId, role: "bot", text: "" }]);
+    const updateBot = (patch: Partial<Message>) =>
+      setMessages((prev) =>
+        prev.map((m) => (m.id === botId ? { ...m, ...patch } : m))
+      );
+
+    const failFallback = () => {
+      updateBot({
+        text: isEs
+          ? "No pude contactar con el asistente. Vamos a hacerlo por aquí: ¿en qué espacio trabajas? (vivienda, oficina, nave u obra nueva)"
+          : "I couldn't reach the assistant. Let's do it locally: what space are you working on? (home, office, warehouse or new build)",
+      });
+      setStep("space");
+    };
+
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
@@ -368,41 +442,66 @@ export default function ChatAgent({ locale, open: controlledOpen, onOpenChange }
             { role: "user", content: text, ...(image ? { image } : {}) },
           ],
           locale,
+          stream: true,
         }),
       });
 
-      if (!res.ok) {
-        setOptions([]);
-        addBot(
-          isEs
-            ? "El asistente no respondió. Vamos a hacerlo por aquí: ¿en qué espacio trabajas? (vivienda, oficina, nave u obra nueva)"
-            : "The assistant didn't respond. Let's do it locally: what space are you working on? (home, office, warehouse or new build)"
-        );
-        setStep("space");
+      if (!res.ok || !res.body) {
+        failFallback();
         return;
       }
 
-      const data = await res.json();
-      const replyText = cleanMarkdown(data.reply || "");
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      let raw = "";
+      let streamError = false;
+
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const lines = buf.split("\n");
+        buf = lines.pop() ?? "";
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith("data:")) continue;
+          const payload = trimmed.slice(5).trim();
+          if (!payload || payload === "[DONE]") continue;
+          try {
+            const evt = JSON.parse(payload);
+            if (evt && typeof evt.error === "string") streamError = true;
+            if (evt && typeof evt.delta === "string") {
+              raw += evt.delta;
+              const partial = cleanMarkdown(extractPartialReply(raw));
+              if (partial) updateBot({ text: partial });
+            }
+          } catch {
+            // ignore malformed event
+          }
+        }
+      }
+
+      if (!raw && streamError) {
+        failFallback();
+        return;
+      }
+
+      const parsed = parseAIResponse(raw);
+      const replyText = cleanMarkdown(parsed.reply || "");
+      if (!replyText) {
+        failFallback();
+        return;
+      }
       const wantsWa =
-        Boolean(data.whatsapp) ||
-        /whatsapp|611\s*431\s*011/i.test(replyText);
-      addBot(replyText, wantsWa);
-      setOptions(
-        Array.isArray(data.options)
-          ? data.options
-              .filter((o: unknown): o is string => typeof o === "string" && o.trim().length > 0)
-              .slice(0, 6)
-          : []
-      );
+        parsed.whatsapp || /whatsapp|611\s*431\s*011/i.test(replyText);
+      updateBot({
+        text: replyText,
+        options: parsed.options,
+        whatsapp: wantsWa,
+      });
     } catch {
-      setOptions([]);
-      addBot(
-        isEs
-          ? "No pude contactar con el asistente. Vamos a hacerlo por aquí: ¿en qué espacio trabajas? (vivienda, oficina, nave u obra nueva)"
-          : "I couldn't reach the assistant. Let's do it locally: what space are you working on? (home, office, warehouse or new build)"
-      );
-      setStep("space");
+      failFallback();
     }
   };
 
@@ -432,9 +531,7 @@ export default function ChatAgent({ locale, open: controlledOpen, onOpenChange }
     setUserName(null);
     setWaMsg(null);
     setMessages([]);
-    setOptions([]);
     setOpen(false);
-    setAiReady(null);
     setIsSpeaking(false);
     setPhotoFile(null);
     setPhotoPreview(null);
@@ -644,12 +741,21 @@ export default function ChatAgent({ locale, open: controlledOpen, onOpenChange }
                 key={m.id}
                 style={{
                   display: "flex",
-                  flexDirection: m.role === "user" ? "row-reverse" : "row",
-                  alignItems: "flex-start",
-                  gap: 10,
+                  flexDirection: "column",
+                  gap: 8,
+                  alignItems: m.role === "user" ? "flex-end" : "flex-start",
                   maxWidth: "100%",
                 }}
               >
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: m.role === "user" ? "row-reverse" : "row",
+                    alignItems: "flex-start",
+                    gap: 10,
+                    maxWidth: "100%",
+                  }}
+                >
                 {m.role === "bot" && (
                   <div
                     style={{
@@ -741,6 +847,37 @@ export default function ChatAgent({ locale, open: controlledOpen, onOpenChange }
                     }}
                     dangerouslySetInnerHTML={{ __html: userAvatarSvg }}
                   />
+                )}
+                </div>
+                {m.role === "bot" && m.options && m.options.length > 0 && (
+                  <div
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      gap: 8,
+                      paddingLeft: 44,
+                    }}
+                  >
+                    {m.options.map((opt, i) => (
+                      <button
+                        key={`${opt}-${i}`}
+                        onClick={() => sendMessage(opt)}
+                        style={{
+                          padding: "8px 14px",
+                          fontSize: 13,
+                          fontFamily: "var(--sans)",
+                          color: "var(--ink)",
+                          background: "rgba(245, 158, 11, 0.12)",
+                          border: "1px solid var(--amber)",
+                          cursor: "pointer",
+                          borderRadius: 999,
+                          textAlign: "left",
+                        }}
+                      >
+                        {opt}
+                      </button>
+                    ))}
+                  </div>
                 )}
               </div>
             ))}
@@ -866,37 +1003,6 @@ export default function ChatAgent({ locale, open: controlledOpen, onOpenChange }
                 >
                   {isEs ? "Calcular" : "Calculate"}
                 </button>
-              </div>
-            )}
-
-            {options.length > 0 && (
-              <div
-                style={{
-                  display: "flex",
-                  flexWrap: "wrap",
-                  gap: 8,
-                  marginTop: 8,
-                }}
-              >
-                {options.map((opt, i) => (
-                  <button
-                    key={`${opt}-${i}`}
-                    onClick={() => sendMessage(opt)}
-                    style={{
-                      padding: "8px 14px",
-                      fontSize: 13,
-                      fontFamily: "var(--sans)",
-                      color: "var(--ink)",
-                      background: "rgba(245, 158, 11, 0.12)",
-                      border: "1px solid var(--amber)",
-                      cursor: "pointer",
-                      borderRadius: 999,
-                      textAlign: "left",
-                    }}
-                  >
-                    {opt}
-                  </button>
-                ))}
               </div>
             )}
 

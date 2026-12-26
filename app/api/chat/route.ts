@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { chatWithAI, isAIConfigured } from "@/lib/ai";
+import { chatWithAI, streamWithAI, isAIConfigured } from "@/lib/ai";
 import { type Locale } from "@/lib/content";
 
 export const runtime = "nodejs";
@@ -7,9 +7,10 @@ export const runtime = "nodejs";
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const { messages, locale = "es" } = body as {
+    const { messages, locale = "es", stream = false } = body as {
       messages: { role: string; content: string; image?: string }[];
       locale?: Locale;
+      stream?: boolean;
     };
 
     if (!Array.isArray(messages) || messages.length === 0) {
@@ -38,6 +39,17 @@ export async function POST(req: Request) {
             content: m.content,
           }
     );
+
+    if (stream) {
+      const sse = await streamWithAI(formatted, locale);
+      return new Response(sse, {
+        headers: {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache, no-transform",
+          "X-Accel-Buffering": "no",
+        },
+      });
+    }
 
     const { reply, options, whatsapp } = await chatWithAI(formatted, locale);
 

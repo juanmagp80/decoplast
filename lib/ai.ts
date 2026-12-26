@@ -180,40 +180,108 @@ const parseReply = (raw: string, fallbackOptions: string[] = []): AIReply => {
   return { reply: text, options: fallbackOptions, whatsapp: wantsWhatsapp(text) };
 };
 
-const callModel = async (
+type AttemptOpts = { allowImages: boolean; disableThinking: boolean };
+
+const buildBody = (
   messages: AIMessage[],
   locale: Locale,
-  allowImages: boolean
-): Promise<string> => {
-  const res = await fetch(`${baseUrl}/chat/completions`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model,
-      temperature: 0.4,
-      messages: [
-        { role: "system", content: systemPrompt(locale) },
-        ...toOpenAIMessages(messages, allowImages),
-      ],
-    }),
-  });
+  stream: boolean,
+  opts: AttemptOpts
+) => ({
+  model,
+  temperature: 0.4,
+  stream,
+  max_tokens: 700,
+  messages: [
+    { role: "system", content: systemPrompt(locale) },
+    ...toOpenAIMessages(messages, opts.allowImages),
+  ],
+  ...(opts.disableThinking
+    ? { chat_template_kwargs: { enable_thinking: false } }
+    : {}),
+});
 
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    const err = new Error(`IA error ${res.status}: ${text}`);
-    (err as Error & { status?: number }).status = res.status;
-    throw err;
+const requestCompletion = async (
+  messages: AIMessage[],
+  locale: Locale,
+  stream: boolean
+): Promise<Response> => {
+  const hasImage = messages.some((m) => m.role === "user" && Boolean(m.image));
+  const attempts: AttemptOpts[] = [
+    { allowImages: hasImage, disableThinking: true },
+    { allowImages: hasImage, disableThinking: false },
+  ];
+  if (hasImage) {
+    attempts.push({ allowImages: false, disableThinking: true });
+    attempts.push({ allowImages: false, disableThinking: false });
   }
 
-  const data = await res.json();
-  return data.choices?.[0]?.message?.content ?? "";
+  let lastErr: Error = new Error("IA sin respuesta");
+  for (const opts of attempts) {
+    const res = await fetch(`${baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify(buildBody(messages, locale, stream, opts)),
+    });
+
+    if (res.ok) return res;
+
+    const text = await res.text().catch(() => "");
+    lastErr = new Error(`IA error ${res.status}: ${text}`);
+    if (res.status !== 400 && res.status !== 404 && res.status !== 422) {
+      throw lastErr;
+    }
+  }
+  throw lastErr;
+};
+
+const pipeProviderStream = (res: Response): ReadableStream<Uint8Array> => {
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
+  return new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const send = (obj: unknown) =>
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify(obj)}\n\n`));
+      try {
+        const reader = res.body!.getReader();
+        let buffer = "";
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() ?? "";
+          for (const line of lines) {
+            const t = line.trim();
+            if (!t.startsWith("data:")) continue;
+            const payload = t.slice(5).trim();
+            if (!payload || payload === "[DONE]") continue;
+            try {
+              const obj = JSON.parse(payload);
+              const delta = obj?.choices?.[0]?.delta?.content;
+              if (typeof delta === "string" && delta.length > 0) {
+                send({ delta });
+              }
+            } catch {
+              // ignore malformed chunk
+            }
+          }
+        }
+        controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+      } catch {
+        send({ error: "stream error" });
+      } finally {
+        controller.close();
+      }
+    },
+  });
 };
 
 /**
- * Llama al modelo de IA. Lanza error si no hay API_KEY configurada.
+ * Llama al modelo de IA (no streaming). Lanza error si no hay API_KEY configurada.
  */
 export async function chatWithAI(
   messages: AIMessage[],
@@ -223,20 +291,43 @@ export async function chatWithAI(
     throw new Error("AI_API_KEY no configurada");
   }
 
-  const hasImage = messages.some((m) => m.role === "user" && Boolean(m.image));
+  const res = await requestCompletion(messages, locale, false);
+  const data = await res.json();
+  return parseReply(data?.choices?.[0]?.message?.content ?? "");
+}
 
-  let raw: string;
-  try {
-    raw = await callModel(messages, locale, hasImage);
-  } catch (err) {
-    if (hasImage) {
-      raw = await callModel(messages, locale, false);
-    } else {
-      throw err;
-    }
+/**
+ * Llama al modelo de IA en streaming. Devuelve un stream SSE con `{delta}` y `[DONE]`.
+ */
+export async function streamWithAI(
+  messages: AIMessage[],
+  locale: Locale
+): Promise<ReadableStream<Uint8Array>> {
+  if (!apiKey) {
+    throw new Error("AI_API_KEY no configurada");
   }
 
-  return parseReply(raw);
+  const res = await requestCompletion(messages, locale, true);
+  const contentType = res.headers.get("content-type") ?? "";
+
+  if (!res.body || !contentType.includes("text/event-stream")) {
+    const data = await res.json().catch(() => null);
+    const content = data?.choices?.[0]?.message?.content ?? "";
+    const encoder = new TextEncoder();
+    return new ReadableStream<Uint8Array>({
+      start(controller) {
+        if (content) {
+          controller.enqueue(
+            encoder.encode(`data: ${JSON.stringify({ delta: content })}\n\n`)
+          );
+        }
+        controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+        controller.close();
+      },
+    });
+  }
+
+  return pipeProviderStream(res);
 }
 
 export function isAIConfigured(): boolean {
