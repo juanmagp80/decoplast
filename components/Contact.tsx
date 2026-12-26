@@ -9,7 +9,6 @@ import {
 } from "@/lib/content";
 import { waLink } from "@/lib/links";
 import { useSiteContent } from "@/lib/site-content";
-import ZoneCheck from "./ZoneCheck";
 
 export default function Contact({ locale }: { locale: Locale }) {
   const t = ui[locale];
@@ -102,8 +101,6 @@ export default function Contact({ locale }: { locale: Locale }) {
               <p>{contact.hours[locale]}</p>
             </div>
           </div>
-
-          <ZoneCheck locale={locale} />
         </div>
 
         <form className="form" onSubmit={onSubmit} data-reveal noValidate>

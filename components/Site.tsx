@@ -12,7 +12,6 @@ import Trust from "./Trust";
 import Specialties from "./Specialties";
 import Services from "./Services";
 import Configurator from "./Configurator";
-import SoundDemo from "./SoundDemo";
 import Works from "./Works";
 import Areas from "./Areas";
 import Testimonials from "./Testimonials";
@@ -23,6 +22,9 @@ import Contact from "./Contact";
 import Footer from "./Footer";
 import MobileBar from "./MobileBar";
 import ChatAgent from "./ChatAgent";
+import Simulator from "./Simulator";
+import FinishesSelector from "./FinishesSelector";
+import BeforeAfterSlider from "./BeforeAfterSlider";
 
 export default function Site({ locale }: { locale: Locale }) {
   useEffect(() => {
@@ -77,7 +79,6 @@ export default function Site({ locale }: { locale: Locale }) {
           <Specialties locale={locale} />
           <Services locale={locale} />
           <Configurator locale={locale} />
-          <SoundDemo locale={locale} />
           <Works locale={locale} />
           <Areas locale={locale} />
           <Testimonials locale={locale} />
@@ -85,6 +86,9 @@ export default function Site({ locale }: { locale: Locale }) {
           <B2B locale={locale} />
           <FAQ locale={locale} />
           <Contact locale={locale} />
+          <Simulator locale={locale} />
+          <FinishesSelector locale={locale} />
+          <BeforeAfterSlider locale={locale} />
         </main>
         <Footer locale={locale} />
         <MobileBar locale={locale} />

@@ -39,7 +39,7 @@ export interface Service {
 
 export const brand = {
   name: "Decoplast",
-  phone: "+34 611431011",
+  phone: "+34 611 43 10 11",
   phoneRaw: "34611431011",
   email: "hola@decoplast.es",
   city: "Málaga",

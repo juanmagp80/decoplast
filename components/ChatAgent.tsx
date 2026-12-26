@@ -138,8 +138,11 @@ export default function ChatAgent({ locale }: { locale: Locale }) {
   const [waMsg, setWaMsg] = useState<string | null>(null);
   const [aiReady, setAiReady] = useState<boolean | null>(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const msgsEnd = useRef<HTMLDivElement>(null);
   const msgsContainer = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   const scrollToBottom = useCallback(() => {
     const container = msgsContainer.current;
@@ -156,7 +159,7 @@ export default function ChatAgent({ locale }: { locale: Locale }) {
   const addUser = useCallback((text: string) => {
     const id = Date.now() + Math.random();
     setMessages((prev) => [...prev, { id, role: "user", text }]);
-    setInput("");
+    if (inputRef.current) inputRef.current.value = "";
   }, []);
 
   useEffect(() => {
@@ -188,7 +191,7 @@ export default function ChatAgent({ locale }: { locale: Locale }) {
 
   const onSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    const text = input.trim();
+    const text = inputRef.current?.value.trim() ?? "";
     if (!text) return;
     addUser(text);
 
@@ -357,9 +360,32 @@ export default function ChatAgent({ locale }: { locale: Locale }) {
     setOpen(false);
     setAiReady(null);
     setIsSpeaking(false);
+    setPhotoFile(null);
+    setPhotoPreview(null);
   };
 
-  const isMobile = typeof window !== "undefined" && window.innerWidth <= 900;
+  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] ?? null;
+    if (!file) return;
+    if (!file.type.startsWith("image/")) return;
+    setPhotoFile(file);
+    setPhotoPreview(URL.createObjectURL(file));
+  };
+
+  const removePhoto = () => {
+    if (photoPreview) URL.revokeObjectURL(photoPreview);
+    setPhotoFile(null);
+    setPhotoPreview(null);
+  };
+
+  const [isMobile, setIsMobile] = useState(true);
+
+  useEffect(() => {
+    const handleResize = () => setIsMobile(window.innerWidth <= 900);
+    handleResize();
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
 
   const speakingAnim = isSpeaking
     ? {
@@ -377,8 +403,8 @@ export default function ChatAgent({ locale }: { locale: Locale }) {
         style={{
           position: "fixed",
           zIndex: 85,
-          top: "45%",
-          right: isMobile ? 26 : 100,
+          bottom: isMobile ? 26 : 100,
+          right: isMobile ? 26 : 26,
           width: 56,
           height: 56,
           borderRadius: 0,
@@ -699,9 +725,16 @@ export default function ChatAgent({ locale }: { locale: Locale }) {
 
             {waMsg && (
               <button
-                onClick={() =>
-                  window.open(waLink(waMsg), "_blank", "noopener,noreferrer")
-                }
+                onClick={() => {
+                  const photoText = photoFile
+                    ? `\nFoto adjunta: ${photoFile.name}`
+                    : "";
+                  window.open(
+                    waLink(waMsg + photoText),
+                    "_blank",
+                    "noopener,noreferrer"
+                  );
+                }}
                 style={{
                   marginTop: 12,
                   padding: "12px 18px",
@@ -721,6 +754,47 @@ export default function ChatAgent({ locale }: { locale: Locale }) {
               </button>
             )}
 
+            {photoPreview && (
+              <div style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                marginTop: 8,
+                padding: "8px 12px",
+                background: "var(--panel-2)",
+                border: "1px solid var(--line)",
+                borderRadius: 6,
+              }}>
+                <img
+                  src={photoPreview}
+                  alt="Foto adjunta"
+                  style={{
+                    width: 40,
+                    height: 40,
+                    objectFit: "cover",
+                    borderRadius: 4,
+                  }}
+                />
+                <span style={{ fontSize: 11, color: "var(--ink)", fontFamily: "var(--sans)", flex: 1 }}>
+                  {photoFile?.name}
+                </span>
+                <button
+                  onClick={removePhoto}
+                  style={{
+                    background: "transparent",
+                    border: "0",
+                    color: "var(--dim)",
+                    cursor: "pointer",
+                    fontSize: 16,
+                    lineHeight: 1,
+                    padding: 0,
+                  }}
+                >
+                  ×
+                </button>
+              </div>
+            )}
+
             <div ref={msgsEnd} style={{ height: 20 }} />
           </div>
 
@@ -732,12 +806,15 @@ export default function ChatAgent({ locale }: { locale: Locale }) {
               background: "var(--bg-2)",
               display: "flex",
               gap: 8,
+              pointerEvents: "auto",
             }}
           >
             <input
+              ref={inputRef}
+              type="text"
               autoFocus
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
+              autoComplete="off"
+              spellCheck={false}
               placeholder={isEs ? "Escribe tu mensaje…" : "Type your message…"}
               style={{
                 flex: 1,
@@ -750,6 +827,33 @@ export default function ChatAgent({ locale }: { locale: Locale }) {
                 borderRadius: 6,
               }}
             />
+            <input
+              type="file"
+              accept="image/*"
+              onChange={handlePhotoChange}
+              style={{ display: "none" }}
+            />
+            <button
+              type="button"
+              onClick={() =>
+                (document.querySelector('input[type="file"]') as HTMLInputElement | null)?.click()
+              }
+              style={{
+                padding: "10px 14px",
+                background: "var(--bg)",
+                border: "1px solid var(--line)",
+                color: "var(--ink)",
+                cursor: "pointer",
+                fontSize: 12,
+                fontFamily: "var(--mono)",
+                textTransform: "uppercase",
+                fontWeight: 600,
+                borderRadius: 6,
+              }}
+              title={isEs ? "Adjuntar foto" : "Attach photo"}
+            >
+              📷
+            </button>
             <button
               type="submit"
               style={{
