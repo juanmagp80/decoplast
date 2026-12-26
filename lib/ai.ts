@@ -9,7 +9,7 @@ const systemPrompt = (locale: Locale) =>
     ? `Eres el asistente virtual de Decoplast, una empresa de instalación de pladur en Málaga y provincia.
 
 Datos de la empresa:
-- Teléfono: +34 600 000 000
+- Teléfono: +34 611 431 011
 - Email: hola@decoplast.es
 - Zona: Málaga capital, Costa del Sol y provincia
 - Horario: Lun–Vie 08:00–18:00
@@ -33,11 +33,22 @@ Reglas:
 - Nunca inventes precios fuera de los rangos anteriores.
 - No prometas fechas exactas sin visita.
 - Si no sabes algo, di que lo consultan en la visita o por WhatsApp.
-- Sé profesional, cercano y enfocado en obra.` 
+- Sé profesional, cercano y enfocado en obra.
+- Si el cliente adjunta una foto, comenta brevemente lo que ves y úsalo para orientar el presupuesto.
+
+Formato de salida (obligatorio):
+Responde SIEMPRE con un JSON válido, sin markdown ni texto extra, con esta forma:
+{"reply": "texto para el cliente", "options": ["opción 1", "opción 2"]}
+- "options" son respuestas cortas que el cliente puede pulsar. Inclúyelas siempre que hagas una pregunta con opciones cerradas:
+  - Espacio: ["Vivienda / piso", "Oficina o local", "Nave o industrial", "Obra nueva"]
+  - Necesidad: ["Ruido / vecinos", "Frío o calor", "Humedad", "Distribución / tabiques", "Techo técnico", "Enlucido / acabado"]
+  - Superficie: ["20 m²", "40 m²", "80 m²", "150 m²", "300 m²"]
+- Pide solo UNA de esas preguntas por mensaje (primero espacio, luego necesidad, luego superficie) para que las opciones sean claras.
+- Si no hay opciones que ofrecer, devuelve "options": [].` 
     : `You are the virtual assistant of Decoplast, a plasterboard installation company in Málaga and province.
 
 Company data:
-- Phone: +34 600 000 000
+- Phone: +34 611 431 011
 - Email: hola@decoplast.es
 - Area: Málaga city, Costa del Sol and province
 - Hours: Mon–Fri 08:00–18:00
@@ -61,19 +72,100 @@ Rules:
 - Never invent prices outside the ranges above.
 - Do not promise exact dates without a survey.
 - If you don't know something, say they can check at the visit or on WhatsApp.
-- Be professional, friendly and construction-focused.`;
+- Be professional, friendly and construction-focused.
+- If the client attaches a photo, briefly comment on what you see and use it to guide the quote.
 
-/**
- * Llama al modelo de IA. Lanza error si no hay API_KEY configurada.
- */
-export async function chatWithAI(
-  messages: { role: "system" | "user" | "assistant"; content: string }[],
-  locale: Locale
-): Promise<string> {
-  if (!apiKey) {
-    throw new Error("AI_API_KEY no configurada");
+Output format (mandatory):
+Always reply with valid JSON, no markdown or extra text, in this shape:
+{"reply": "text for the client", "options": ["option 1", "option 2"]}
+- "options" are short answers the client can tap. Include them whenever you ask a closed-choice question:
+  - Space: ["Home / apartment", "Office or retail", "Warehouse or industrial", "New build"]
+  - Need: ["Noise / neighbours", "Cold or heat", "Damp", "Layout / partitions", "Technical ceiling", "Plastering / finish"]
+  - Area: ["20 m²", "40 m²", "80 m²", "150 m²", "300 m²"]
+- Ask only ONE of those questions per message (first space, then need, then area) so the options are clear.
+- If there are no options to offer, return "options": [].`;
+
+export type AIMessage =
+  | { role: "system" | "assistant"; content: string }
+  | {
+      role: "user";
+      content: string;
+      image?: string;
+    };
+
+export type AIReply = { reply: string; options: string[] };
+
+const typeContent = (content: string) => content;
+
+type OpenAIContent =
+  | string
+  | Array<
+      | { type: "text"; text: string }
+      | { type: "image_url"; image_url: { url: string } }
+    >;
+
+const toOpenAIMessages = (messages: AIMessage[], allowImages: boolean) =>
+  messages.map((m) => {
+    if (m.role === "user" && m.image && allowImages) {
+      const content: OpenAIContent = [
+        {
+          type: "text",
+          text: m.content || "Imagen adjunta de la obra.",
+        },
+        { type: "image_url", image_url: { url: m.image } },
+      ];
+      return { role: "user", content };
+    }
+    if (m.role === "user" && m.image && !allowImages) {
+      const note = "[El cliente ha adjuntado una foto de la obra]";
+      return { role: "user", content: `${m.content ? `${m.content} ` : ""}${note}` };
+    }
+    return { role: m.role, content: typeContent(m.content) };
+  });
+
+const parseReply = (raw: string, fallbackOptions: string[] = []): AIReply => {
+  const text = (raw ?? "").trim();
+  const cleaned = text
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/```$/i, "")
+    .trim();
+
+  const tryParse = (s: string): AIReply | null => {
+    try {
+      const obj = JSON.parse(s);
+      if (obj && typeof obj === "object" && typeof obj.reply === "string") {
+        const options = Array.isArray(obj.options)
+          ? obj.options
+              .filter((o: unknown): o is string => typeof o === "string" && o.trim().length > 0)
+              .map((o: string) => o.trim())
+              .slice(0, 6)
+          : [];
+        return { reply: obj.reply, options };
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  };
+
+  const direct = tryParse(cleaned);
+  if (direct) return direct;
+
+  const start = cleaned.indexOf("{");
+  const end = cleaned.lastIndexOf("}");
+  if (start >= 0 && end > start) {
+    const sliced = tryParse(cleaned.slice(start, end + 1));
+    if (sliced) return sliced;
   }
 
+  return { reply: text, options: fallbackOptions };
+};
+
+const callModel = async (
+  messages: AIMessage[],
+  locale: Locale,
+  allowImages: boolean
+): Promise<string> => {
   const res = await fetch(`${baseUrl}/chat/completions`, {
     method: "POST",
     headers: {
@@ -85,18 +177,47 @@ export async function chatWithAI(
       temperature: 0.4,
       messages: [
         { role: "system", content: systemPrompt(locale) },
-        ...messages,
+        ...toOpenAIMessages(messages, allowImages),
       ],
     }),
   });
 
   if (!res.ok) {
     const text = await res.text().catch(() => "");
-    throw new Error(`IA error ${res.status}: ${text}`);
+    const err = new Error(`IA error ${res.status}: ${text}`);
+    (err as Error & { status?: number }).status = res.status;
+    throw err;
   }
 
   const data = await res.json();
   return data.choices?.[0]?.message?.content ?? "";
+};
+
+/**
+ * Llama al modelo de IA. Lanza error si no hay API_KEY configurada.
+ */
+export async function chatWithAI(
+  messages: AIMessage[],
+  locale: Locale
+): Promise<AIReply> {
+  if (!apiKey) {
+    throw new Error("AI_API_KEY no configurada");
+  }
+
+  const hasImage = messages.some((m) => m.role === "user" && Boolean(m.image));
+
+  let raw: string;
+  try {
+    raw = await callModel(messages, locale, hasImage);
+  } catch (err) {
+    if (hasImage) {
+      raw = await callModel(messages, locale, false);
+    } else {
+      throw err;
+    }
+  }
+
+  return parseReply(raw);
 }
 
 export function isAIConfigured(): boolean {

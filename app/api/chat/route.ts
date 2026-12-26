@@ -8,7 +8,7 @@ export async function POST(req: Request) {
   try {
     const body = await req.json();
     const { messages, locale = "es" } = body as {
-      messages: { role: string; content: string }[];
+      messages: { role: string; content: string; image?: string }[];
       locale?: Locale;
     };
 
@@ -26,14 +26,22 @@ export async function POST(req: Request) {
       );
     }
 
-    const formatted = messages.map((m) => ({
-      role: m.role as "system" | "user" | "assistant",
-      content: m.content,
-    }));
+    const formatted = messages.map((m) =>
+      m.role === "user"
+        ? {
+            role: "user" as const,
+            content: m.content,
+            ...(m.image ? { image: m.image } : {}),
+          }
+        : {
+            role: m.role as "system" | "assistant",
+            content: m.content,
+          }
+    );
 
-    const reply = await chatWithAI(formatted, locale);
+    const { reply, options } = await chatWithAI(formatted, locale);
 
-    return NextResponse.json({ reply });
+    return NextResponse.json({ reply, options });
   } catch (err: any) {
     return NextResponse.json(
       {

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ui, brand, type Locale } from "@/lib/content";
 import { waLink } from "@/lib/links";
 
-type Message = { id: number; role: "bot" | "user"; text: string };
+type Message = { id: number; role: "bot" | "user"; text: string; image?: string };
 type Step = "idle" | "space" | "need" | "m2" | "done";
 
 const spacesEs = [
@@ -143,15 +143,19 @@ export default function ChatAgent({ locale, open: controlledOpen, onOpenChange }
   const [selNeed, setSelNeed] = useState<string | null>(null);
   const [userName, setUserName] = useState<string | null>(null);
   const [input, setInput] = useState("");
+  const [options, setOptions] = useState<string[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [waMsg, setWaMsg] = useState<string | null>(null);
   const [aiReady, setAiReady] = useState<boolean | null>(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+  const [photoData, setPhotoData] = useState<string | null>(null);
+  const [photoSentName, setPhotoSentName] = useState<string | null>(null);
   const msgsEnd = useRef<HTMLDivElement>(null);
   const msgsContainer = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
 
   const scrollToBottom = useCallback(() => {
     const container = msgsContainer.current;
@@ -165,9 +169,9 @@ export default function ChatAgent({ locale, open: controlledOpen, onOpenChange }
     setMessages((prev) => [...prev, { id, role: "bot", text }]);
   }, []);
 
-  const addUser = useCallback((text: string) => {
+  const addUser = useCallback((text: string, image?: string) => {
     const id = Date.now() + Math.random();
-    setMessages((prev) => [...prev, { id, role: "user", text }]);
+    setMessages((prev) => [...prev, { id, role: "user", text, image }]);
     if (inputRef.current) inputRef.current.value = "";
   }, []);
 
@@ -198,37 +202,63 @@ export default function ChatAgent({ locale, open: controlledOpen, onOpenChange }
       });
   }, [addBot, isEs, locale, messages.length]);
 
-  const onSend = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const text = inputRef.current?.value.trim() ?? "";
-    if (!text) return;
-    addUser(text);
+  const clearPhoto = () => {
+    if (photoPreview) URL.revokeObjectURL(photoPreview);
+    setPhotoFile(null);
+    setPhotoPreview(null);
+    setPhotoData(null);
+  };
 
-    if (step !== "idle") {
+  const sendMessage = async (
+    rawText: string,
+    image?: string | null,
+    imageName?: string | null
+  ) => {
+    const text = rawText.trim();
+    if (!text && !image) return;
+    setOptions([]);
+    addUser(
+      text || (isEs ? "📷 Foto adjunta" : "📷 Photo attached"),
+      image ?? undefined
+    );
+    if (image) setPhotoSentName(imageName ?? (isEs ? "foto" : "photo"));
+
+    if (step !== "idle" && !image) {
       handleFlow(text);
       return;
     }
 
-    const name = extractName(text);
-    if (name && !userName) {
-      setUserName(name);
-      const pre = isEs ? `${userName}, ` : `Hi ${userName}, `;
-      addBot(
-        isEs
-          ? `${pre}Pregúntame por precios, zonas, plazos o pídenos presupuesto.`
-          : `${pre}Ask about prices, coverage, lead times or request a budget.}`
-      );
-      return;
+    if (!image) {
+      const name = extractName(text);
+      if (name && !userName) {
+        setUserName(name);
+        const pre = isEs ? `${name}, ` : `Hi ${name}, `;
+        addBot(
+          isEs
+            ? `${pre}Pregúntame por precios, zonas, plazos o pídenos presupuesto.`
+            : `${pre}Ask about prices, coverage, lead times or request a budget.`
+        );
+        return;
+      }
     }
 
     setIsSpeaking(true);
-    await callAI(text);
+    await callAI(text, image ?? undefined);
     setIsSpeaking(false);
   };
 
+  const onSend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = inputRef.current?.value.trim() ?? "";
+    const image = photoData;
+    const name = photoFile?.name ?? null;
+    if (!text && !image) return;
+    clearPhoto();
+    await sendMessage(text, image, name);
+  };
+
   const handleQuick = (text: string) => {
-    addUser(text);
-    handleFlow(text);
+    sendMessage(text);
   };
 
   const extractName = (text: string): string | null => {
@@ -303,22 +333,26 @@ export default function ChatAgent({ locale, open: controlledOpen, onOpenChange }
     }
   };
 
-  const callAI = async (text: string) => {
+  const callAI = async (text: string, image?: string) => {
     const history = messages.map((m) => ({
       role: m.role === "bot" ? "assistant" : "user",
-      content: m.text,
+      content: m.image ? `${m.text} [foto adjunta]` : m.text,
     }));
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          messages: [...history, { role: "user", content: text }],
+          messages: [
+            ...history,
+            { role: "user", content: text, ...(image ? { image } : {}) },
+          ],
           locale,
         }),
       });
 
       if (!res.ok) {
+        setOptions([]);
         addBot(
           isEs
             ? "El asistente no respondió. Vamos a hacerlo por aquí: ¿en qué espacio trabajas? (vivienda, oficina, nave u obra nueva)"
@@ -330,7 +364,15 @@ export default function ChatAgent({ locale, open: controlledOpen, onOpenChange }
 
       const data = await res.json();
       addBot(cleanMarkdown(data.reply || ""));
+      setOptions(
+        Array.isArray(data.options)
+          ? data.options
+              .filter((o: unknown): o is string => typeof o === "string" && o.trim().length > 0)
+              .slice(0, 6)
+          : []
+      );
     } catch {
+      setOptions([]);
       addBot(
         isEs
           ? "No pude contactar con el asistente. Vamos a hacerlo por aquí: ¿en qué espacio trabajas? (vivienda, oficina, nave u obra nueva)"
@@ -366,11 +408,14 @@ export default function ChatAgent({ locale, open: controlledOpen, onOpenChange }
     setUserName(null);
     setWaMsg(null);
     setMessages([]);
+    setOptions([]);
     setOpen(false);
     setAiReady(null);
     setIsSpeaking(false);
     setPhotoFile(null);
     setPhotoPreview(null);
+    setPhotoData(null);
+    setPhotoSentName(null);
   };
 
   const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -379,12 +424,38 @@ export default function ChatAgent({ locale, open: controlledOpen, onOpenChange }
     if (!file.type.startsWith("image/")) return;
     setPhotoFile(file);
     setPhotoPreview(URL.createObjectURL(file));
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result ?? "");
+      if (!result) return;
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const max = 1024;
+          const scale = Math.min(1, max / Math.max(img.width, img.height));
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            setPhotoData(result);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          setPhotoData(canvas.toDataURL("image/jpeg", 0.8));
+        } catch {
+          setPhotoData(result);
+        }
+      };
+      img.onerror = () => setPhotoData(result);
+      img.src = result;
+    };
+    reader.readAsDataURL(file);
+    e.target.value = "";
   };
 
   const removePhoto = () => {
-    if (photoPreview) URL.revokeObjectURL(photoPreview);
-    setPhotoFile(null);
-    setPhotoPreview(null);
+    clearPhoto();
   };
 
   const [isMobile, setIsMobile] = useState(true);
@@ -590,6 +661,20 @@ export default function ChatAgent({ locale, open: controlledOpen, onOpenChange }
                       m.role === "user" ? 10 : 0,
                   }}
                 >
+                  {m.image && (
+                    <img
+                      src={m.image}
+                      alt={isEs ? "Foto adjunta" : "Attached photo"}
+                      style={{
+                        display: "block",
+                        maxWidth: "100%",
+                        maxHeight: 180,
+                        borderRadius: 6,
+                        marginBottom: m.text ? 8 : 0,
+                        objectFit: "cover",
+                      }}
+                    />
+                  )}
                   {m.text}
                 </div>
                 {m.role === "user" && (
@@ -734,11 +819,42 @@ export default function ChatAgent({ locale, open: controlledOpen, onOpenChange }
               </div>
             )}
 
+            {options.length > 0 && (
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: 8,
+                  marginTop: 8,
+                }}
+              >
+                {options.map((opt, i) => (
+                  <button
+                    key={`${opt}-${i}`}
+                    onClick={() => sendMessage(opt)}
+                    style={{
+                      padding: "8px 14px",
+                      fontSize: 13,
+                      fontFamily: "var(--sans)",
+                      color: "var(--ink)",
+                      background: "rgba(245, 158, 11, 0.12)",
+                      border: "1px solid var(--amber)",
+                      cursor: "pointer",
+                      borderRadius: 999,
+                      textAlign: "left",
+                    }}
+                  >
+                    {opt}
+                  </button>
+                ))}
+              </div>
+            )}
+
             {waMsg && (
               <button
                 onClick={() => {
-                  const photoText = photoFile
-                    ? `\nFoto adjunta: ${photoFile.name}`
+                  const photoText = photoSentName
+                    ? `\nFoto adjunta: ${photoSentName}`
                     : "";
                   window.open(
                     waLink(waMsg + photoText),
@@ -839,6 +955,7 @@ export default function ChatAgent({ locale, open: controlledOpen, onOpenChange }
               }}
             />
             <input
+              ref={photoInputRef}
               type="file"
               accept="image/*"
               onChange={handlePhotoChange}
@@ -846,9 +963,7 @@ export default function ChatAgent({ locale, open: controlledOpen, onOpenChange }
             />
             <button
               type="button"
-              onClick={() =>
-                (document.querySelector('input[type="file"]') as HTMLInputElement | null)?.click()
-              }
+              onClick={() => photoInputRef.current?.click()}
               style={{
                 padding: "10px 14px",
                 background: "var(--bg)",
